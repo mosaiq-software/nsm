@@ -16,7 +16,7 @@ import { queryLogs, queryMetric, queryNsmLogs, queryStructuredLogs, queryLogFace
 import { setProjectQuota } from '@/controllers/quotaController';
 import { getProjectHealthSummary } from '@/controllers/healthController';
 import { addIncidentUpdate, createIncident, deleteIncident, getRecentIncidents, listIncidents, updateIncident } from '@/controllers/incidentController';
-import { authenticateApiKey, createApiKey, listApiKeys, revokeApiKey } from '@/controllers/apiKeyController';
+import { authenticateApiKey, createApiKey, extractApiKey, listApiKeys, revokeApiKey } from '@/controllers/apiKeyController';
 import { createWebhook, deleteWebhook, listWebhooks, testWebhook, updateWebhook } from '@/controllers/webhookController';
 import { ApiKeyPermission } from '@mosaiq/nsm-common/types';
 import { NodeMetricKind } from '@mosaiq/nsm-common/types';
@@ -1472,6 +1472,8 @@ privateRouter.post(API_ROUTES.POST_CREATE_API_KEY, async (req, res) => {
         const user = await getRequestUser(req);
         if (!user) return void res.status(401).send('Unauthorized');
         const body = req.body as API_BODY[API_ROUTES.POST_CREATE_API_KEY];
+        // Creators can only hand out what they hold themselves. CONFIGURE is checked above.
+        if (body.permissions?.includes(ApiKeyPermission.DEPLOY) && !(await requireProjectCapability(req, res, params.projectId, Capability.DEPLOY))) return;
         res.status(200).json(await createApiKey(params.projectId, body, user.name));
     } catch (e: any) {
         res.status(400).send(e?.message || 'Failed to create API key');
@@ -1556,20 +1558,14 @@ privateRouter.post(API_ROUTES.POST_TEST_PROJECT_WEBHOOK, async (req, res) => {
 });
 
 // === Public API-key-authenticated JSON API (/api/v1) ===
-// Extract the raw key from either `Authorization: Bearer <key>` or the `x-nsm-api-key` header.
-const extractApiKey = (req: express.Request): string => {
-    const header = (req.headers['authorization'] || req.headers['Authorization']) as string | undefined;
-    if (header) return header.replace(/^Bearer\s+/i, '').trim();
-    const alt = req.headers['x-nsm-api-key'];
-    return typeof alt === 'string' ? alt.trim() : '';
-};
+// The rest of /api/v1 lives in projectApiRoutes.ts.
 
 // Current status + uptime + recent incidents for the key's project. Requires the GET_STATUS
 // permission. Leader-only (health samples and incidents live in the leader DB); followers forward.
 apiKeyRouter.get('/api/v1/status', async (req, res) => {
     if (!requireLeader(req, res)) return;
     try {
-        const auth = await authenticateApiKey(extractApiKey(req));
+        const auth = await authenticateApiKey(extractApiKey(req.headers));
         if (!auth) return void res.status(401).json({ error: 'Invalid or revoked API key' });
         if (!auth.permissions.includes(ApiKeyPermission.GET_STATUS)) return void res.status(403).json({ error: 'API key lacks the get_status permission' });
         const { window } = req.query as Record<string, string>;

@@ -10,7 +10,7 @@ export const useCreateApiKey = (projectId: string) => {
     const api = useAPI();
     const queryClient = useQueryClient();
     return useMutation({
-        mutationFn: async (body: { name: string; permissions: ApiKeyPermission[] }) => api.post(API_ROUTES.POST_CREATE_API_KEY, { projectId }, body),
+        mutationFn: async (body: { name: string; permissions: ApiKeyPermission[]; expiresInDays?: number }) => api.post(API_ROUTES.POST_CREATE_API_KEY, { projectId }, body),
         onSuccess: () => queryClient.invalidateQueries({ queryKey: queryKeys.projectApiKeys(projectId) }),
     });
 };

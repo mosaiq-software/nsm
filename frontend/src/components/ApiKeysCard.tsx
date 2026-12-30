@@ -1,13 +1,25 @@
-import { ActionIcon, Alert, Badge, Button, Card, Checkbox, CopyButton, Group, Modal, Stack, Table, Text, TextInput, Title, Tooltip } from '@mantine/core';
+import { ActionIcon, Alert, Badge, Button, Card, Checkbox, CopyButton, Group, Modal, Select, Stack, Table, Text, TextInput, Title, Tooltip } from '@mantine/core';
 import { notifications } from '@mantine/notifications';
-import { ApiKeyPermission, ApiKeyView, CreateApiKeyResult } from '@mosaiq/nsm-common/types';
+import { API_KEY_WRITE_PERMISSIONS, ApiKeyPermission, ApiKeyView, CreateApiKeyResult } from '@mosaiq/nsm-common/types';
 import { useState } from 'react';
 import { MdContentCopy, MdDelete, MdDone } from 'react-icons/md';
 import { useProjectApiKeys } from '@/hooks/queries/projectHooks';
 import { useCreateApiKey, useRevokeApiKey } from '@/hooks/mutations/projectResourceMutations';
 
-// Label for each API key permission. Only GET_STATUS exists today.
-const PERMISSION_LABELS: { value: ApiKeyPermission; label: string; description: string }[] = [{ value: ApiKeyPermission.GET_STATUS, label: 'Get status', description: 'Read current status, uptime and recent incidents' }];
+const PERMISSION_LABELS: { value: ApiKeyPermission; label: string; description: string }[] = [
+    { value: ApiKeyPermission.GET_STATUS, label: 'Get status', description: 'Read current status, uptime and recent incidents' },
+    { value: ApiKeyPermission.READ, label: 'Read', description: 'Read settings, deploys and logs. Secret values are never shown.' },
+    { value: ApiKeyPermission.CONFIGURE, label: 'Configure', description: 'Set environment variables and domains, and sync from the repo' },
+    { value: ApiKeyPermission.DEPLOY, label: 'Deploy', description: "Start and cancel deploys. This runs the repo's code on your server." },
+];
+
+const NEVER = 'never';
+const EXPIRY = [
+    { value: '1', label: '1 day' },
+    { value: '7', label: '7 days' },
+    { value: '30', label: '30 days' },
+    { value: '90', label: '90 days' },
+];
 
 const permissionLabel = (p: ApiKeyPermission): string => PERMISSION_LABELS.find((x) => x.value === p)?.label ?? p;
 
@@ -18,8 +30,12 @@ export const ApiKeysCard = ({ projectId }: { projectId: string }) => {
     const [createOpen, setCreateOpen] = useState(false);
     const [name, setName] = useState('');
     const [permissions, setPermissions] = useState<ApiKeyPermission[]>([ApiKeyPermission.GET_STATUS]);
+    const [expiry, setExpiry] = useState('7');
     const [created, setCreated] = useState<CreateApiKeyResult | null>(null);
     const [keyToRevoke, setKeyToRevoke] = useState<ApiKeyView | null>(null);
+
+    const mustExpire = permissions.some((p) => API_KEY_WRITE_PERMISSIONS.includes(p));
+    const shownExpiry = mustExpire && expiry === NEVER ? '7' : expiry;
 
     const saving = createKey.isPending;
     const revoking = revokeKey.isPending;
@@ -27,6 +43,7 @@ export const ApiKeysCard = ({ projectId }: { projectId: string }) => {
     const openCreate = () => {
         setName('');
         setPermissions([ApiKeyPermission.GET_STATUS]);
+        setExpiry('7');
         setCreateOpen(true);
     };
 
@@ -39,7 +56,7 @@ export const ApiKeysCard = ({ projectId }: { projectId: string }) => {
             notifications.show({ message: 'Select at least one permission', color: 'red' });
             return;
         }
-        const res = await createKey.mutateAsync({ name: name.trim(), permissions });
+        const res = await createKey.mutateAsync({ name: name.trim(), permissions, expiresInDays: shownExpiry === NEVER ? undefined : Number(shownExpiry) });
         if (res) {
             setCreateOpen(false);
             setCreated(res);
@@ -65,7 +82,7 @@ export const ApiKeysCard = ({ projectId }: { projectId: string }) => {
                 <Stack gap={0}>
                     <Title order={5}>API Keys</Title>
                     <Text size="xs" c="dimmed">
-                        Grant external services scoped, read-only access to this project (e.g. a status page). Query <code>GET /api/v1/status</code> with the key.
+                        Let other services read, configure or deploy this project and nothing else. Send the key as a bearer token to <code>/api/v1</code>.
                     </Text>
                 </Stack>
                 <Button size="xs" variant="light" onClick={openCreate}>
@@ -84,6 +101,7 @@ export const ApiKeysCard = ({ projectId }: { projectId: string }) => {
                             <Table.Th>Name</Table.Th>
                             <Table.Th>Key</Table.Th>
                             <Table.Th>Permissions</Table.Th>
+                            <Table.Th>Expires</Table.Th>
                             <Table.Th>Last used</Table.Th>
                             <Table.Th />
                         </Table.Tr>
@@ -100,6 +118,11 @@ export const ApiKeysCard = ({ projectId }: { projectId: string }) => {
                                             Revoked
                                         </Badge>
                                     )}
+                                    {!key.revokedAt && !!key.expiresAt && key.expiresAt <= Date.now() && (
+                                        <Badge size="xs" color="gray" variant="light">
+                                            Expired
+                                        </Badge>
+                                    )}
                                 </Table.Td>
                                 <Table.Td>
                                     <Text size="sm" ff="monospace" c="dimmed">
@@ -114,6 +137,11 @@ export const ApiKeysCard = ({ projectId }: { projectId: string }) => {
                                             </Badge>
                                         ))}
                                     </Group>
+                                </Table.Td>
+                                <Table.Td>
+                                    <Text size="xs" c="dimmed">
+                                        {key.expiresAt ? new Date(key.expiresAt).toLocaleDateString() : 'Never'}
+                                    </Text>
                                 </Table.Td>
                                 <Table.Td>
                                     <Text size="xs" c="dimmed">
@@ -160,6 +188,14 @@ export const ApiKeysCard = ({ projectId }: { projectId: string }) => {
                             <Checkbox key={p.value} label={p.label} description={p.description} checked={permissions.includes(p.value)} onChange={(e) => togglePermission(p.value, e.currentTarget.checked)} />
                         ))}
                     </Stack>
+                    <Select
+                        label="Expires after"
+                        description={mustExpire ? 'A key that can configure or deploy has to expire' : undefined}
+                        data={mustExpire ? EXPIRY : [...EXPIRY, { value: NEVER, label: 'Never' }]}
+                        value={shownExpiry}
+                        onChange={(v) => setExpiry(v ?? '7')}
+                        allowDeselect={false}
+                    />
                     <Group justify="flex-end">
                         <Button variant="default" onClick={() => setCreateOpen(false)}>
                             Cancel

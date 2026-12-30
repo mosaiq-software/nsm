@@ -17,6 +17,7 @@ ApiKeyModel.init(
         createdAt: DataTypes.NUMBER,
         lastUsedAt: DataTypes.NUMBER,
         revokedAt: DataTypes.NUMBER,
+        expiresAt: DataTypes.NUMBER,
     },
     { sequelize, timestamps: false }
 );
@@ -32,6 +33,7 @@ const toApiKey = (row: any): ApiKey => ({
     createdAt: row.createdAt,
     lastUsedAt: row.lastUsedAt ?? undefined,
     revokedAt: row.revokedAt ?? undefined,
+    expiresAt: row.expiresAt ?? undefined,
 });
 
 const toRow = (apiKey: ApiKey) => ({
@@ -45,6 +47,7 @@ const toRow = (apiKey: ApiKey) => ({
     createdAt: apiKey.createdAt,
     lastUsedAt: apiKey.lastUsedAt,
     revokedAt: apiKey.revokedAt,
+    expiresAt: apiKey.expiresAt,
 });
 
 export const upsertApiKeyModel = async (apiKey: ApiKey): Promise<void> => {

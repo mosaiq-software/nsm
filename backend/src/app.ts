@@ -3,6 +3,7 @@ import express from 'express';
 import * as path from 'path';
 import * as fs from 'fs';
 import { privateRouter, publicRouter, internalRouter, apiKeyRouter } from './routes';
+import { projectApiRouter } from './projectApiRoutes';
 import { config } from './config';
 import { requestLogger } from './middleware/requestLog';
 
@@ -21,6 +22,7 @@ export const initApp = async () => {
     // Public API-key-authenticated JSON API. Mounted before the static/SPA handlers so /api/v1 paths
     // are never swallowed by the app-shell fallback.
     app.use(apiKeyRouter);
+    app.use(projectApiRouter);
 
     // The built UI and its assets are public: the sign-in page must load before a token exists.
     // Static file serving calls next() for non-file paths, so API routes below are unaffected.

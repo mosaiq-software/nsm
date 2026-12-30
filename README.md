@@ -416,11 +416,34 @@ User-issued credentials are stored **only as SHA-256 hashes**, so a database bre
 
 ## HTTP API surface
 
-Three routers (`backend/src/routes.ts`):
+Four groups (`backend/src/routes.ts`, `backend/src/projectApiRoutes.ts`):
 
 - Public: `GET /healthz`, `GET /metrics`, `GET /install.sh` (leader-templated universal installer), `GET /auth/github`, `POST /login/github/:token`, CI deploy webhook `GET /deploy/:projectId/:key`, and the shared GitHub ingest `POST /github/webhook/:projectId/:token` (authenticated by the hashed path token). The leader also serves the built UI (`express.static(NSM_WWW_PATH)`) with an SPA history fallback for non-API GETs.
 - Private (user token): project/secret/user/allow-list CRUD, `GET /cluster/status`, `GET /cluster/nodes`, `GET /cluster/join-info` (copy-paste join command + deploy public key), capability-gated dashboard deploy `GET /deployweb/:projectId`, and observability `GET /observability/logs`, `GET /observability/metrics`. Writes on a follower forward to the leader.
+- Project API (`Authorization: Bearer nsm_…`, a key made under the project's settings): see [Project API](#project-api).
 - Internal (`x-nsm-cluster-secret`): `/cluster/register`, `/cluster/deregister`, `GET /install/bundle.tgz` (leader source bundle), `POST /cluster/git-token` (leader mints a repo-scoped GitHub App token), `GET /cluster/deploy-key` (legacy shared deploy key), `/node/desired`, `/cluster/log`, `/cluster/status-report`, `/node/plan`, `/cluster/self-update`, `/cluster/apply-update`.
+
+### Project API
+
+For scripts and agents that set up and deploy one project. The key picks the project, so no path names one. Errors come back as `{ "error": "…" }`.
+
+| Call | Permission |
+| --- | --- |
+| `GET /api/v1/status` | `get_status` |
+| `GET /api/v1/project` | `read` |
+| `POST /api/v1/project/sync` | `configure` |
+| `PUT /api/v1/project/env` with `{ "values": { "NAME": "text", "PORT": { "from": "port", "domain": "app.example.com", "path": "/" } } }` | `configure` |
+| `PUT /api/v1/project/domains/:domain` with `{ "routes": [{ "path": "/", "type": "proxy", "readinessPath": "/healthz" }] }` | `configure` |
+| `PUT /api/v1/project/node` with `{ "nodeId": "…" }`, only while the project has none | `configure` |
+| `POST /api/v1/deploys`, `POST /api/v1/deploys/cancel` | `deploy` |
+| `GET /api/v1/deploys`, `GET /api/v1/deploys/:id?after=<next>` | `read` |
+| `GET /api/v1/logs?minutes=15&limit=200&search=` | `read` |
+
+- A variable links to `volume`, `node`, `domain`, `url`, `path`, `port`, `directory` or `target`. All but the first two need a `domain`, and most need a `path`.
+- Secret values are never returned, and are replaced by their names in logs.
+- Reading logs needs the key's creator to have "Deploy & logs".
+- Keys that can configure or deploy expire within 90 days, and stop working if the person who made them loses access.
+- Creating, deleting, moving or tearing down a project, DNS, and custom nginx config stay in the dashboard.
 
 ---
 

@@ -770,11 +770,17 @@ export interface UpdateProjectWebhookBody {
 }
 
 // === Project API keys ===
-// Fine-grained permissions a project API key can be granted. Only GET_STATUS exists today; this is
-// intentionally an enum so future capabilities (config edits, log access, etc.) can be added.
+// Fine-grained permissions a project API key can be granted.
 export enum ApiKeyPermission {
-    GET_STATUS = 'get_status',
+    GET_STATUS = 'get_status', // uptime and recent incidents
+    READ = 'read', // settings, deploys and logs, never secret values
+    CONFIGURE = 'configure', // environment, domains, first node, repo sync
+    DEPLOY = 'deploy', // start and cancel deploys
 }
+
+// Keys that can change something must expire, within this many days.
+export const API_KEY_MAX_DAYS = 90;
+export const API_KEY_WRITE_PERMISSIONS: ApiKeyPermission[] = [ApiKeyPermission.CONFIGURE, ApiKeyPermission.DEPLOY];
 
 // Stored API key. The raw secret is never persisted - only a SHA-256 hash and a short display
 // prefix. The full key is shown to the creator exactly once.
@@ -789,6 +795,8 @@ export interface ApiKey {
     createdAt: number;
     lastUsedAt?: number;
     revokedAt?: number;
+    // Epoch ms. Absent on read-only keys that never expire.
+    expiresAt?: number;
 }
 
 // Safe projection sent to the UI (never includes the hash).
@@ -797,6 +805,7 @@ export type ApiKeyView = Omit<ApiKey, 'hashedKey'>;
 export interface CreateApiKeyBody {
     name: string;
     permissions: ApiKeyPermission[];
+    expiresInDays?: number;
 }
 
 // Returned once on creation: the metadata plus the plaintext secret to copy.
