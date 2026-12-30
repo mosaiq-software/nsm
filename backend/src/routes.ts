@@ -4,6 +4,7 @@ import * as path from 'path';
 import { Readable } from 'stream';
 import { spawn } from 'child_process';
 import { API_BODY, API_PARAMS, API_RETURN, API_ROUTES } from '@mosaiq/nsm-common/routes';
+import { requireLogAccess } from '@/controllers/logAccess';
 import { NodeStatusReport } from '@mosaiq/nsm-common/types';
 import { createProject, deleteProject, getAllProjects, getProject, resetDeploymentKey, setProjectAssignment, syncProjectToRepoData, teardownProjectWithCleanup, updateProject, verifyDeploymentKey } from '@/controllers/projectController';
 import { planLocally, updateDeploymentLog, promoteDeployment, cancelDeploy } from '@/controllers/deployController';
@@ -391,7 +392,9 @@ privateRouter.get(API_ROUTES.GET_OBSERVABILITY_LOGS, async (req, res) => {
     if (!requireLeader(req, res)) return;
     try {
         const { projectInstanceId, serviceInstanceId, projectId, start, end, limit } = req.query as Record<string, string>;
-        res.status(200).json(await queryLogs({ projectInstanceId, serviceInstanceId, projectId }, start, end, Number(limit) || 500));
+        const selector = await requireLogAccess(req, res, { projectInstanceId, serviceInstanceId, projectId });
+        if (!selector) return;
+        res.status(200).json(await queryLogs(selector, start, end, Number(limit) || 500));
     } catch (e: any) {
         res.status(400).send(e.message);
     }
@@ -401,7 +404,10 @@ privateRouter.get(API_ROUTES.GET_OBSERVABILITY_METRICS, async (req, res) => {
     if (!requireLeader(req, res)) return;
     try {
         const { projectInstanceId, serviceInstanceId, projectId, metric, start, end, step } = req.query as Record<string, string>;
-        res.status(200).json(await queryMetric({ projectInstanceId, serviceInstanceId, projectId }, (metric as MetricKind) || 'cpu', start, end, step || '30s'));
+        // The storage metric only exists per project, so it is always checked and queried as one.
+        const selector = await requireLogAccess(req, res, metric === 'storage' ? { projectId } : { projectInstanceId, serviceInstanceId, projectId });
+        if (!selector) return;
+        res.status(200).json(await queryMetric(selector, (metric as MetricKind) || 'cpu', start, end, step || '30s'));
     } catch (e: any) {
         res.status(400).send(e.message);
     }
@@ -576,6 +582,7 @@ privateRouter.post(API_ROUTES.POST_SET_PROJECT_QUOTA, async (req, res) => {
 // nsmd's own control-plane logs (leader-only, where Loki lives). Optionally filtered to one node.
 privateRouter.get(API_ROUTES.GET_NSM_LOGS, async (req, res) => {
     if (!requireLeader(req, res)) return;
+    if (!(await requireAdmin(req, res))) return;
     try {
         const { nodeId, start, end, limit } = req.query as Record<string, string>;
         res.status(200).json(await queryNsmLogs(nodeId || undefined, start, end, Number(limit) || 500));
@@ -591,7 +598,9 @@ privateRouter.post(API_ROUTES.POST_LOG_QUERY, async (req, res) => {
     try {
         const body = req.body as API_BODY[API_ROUTES.POST_LOG_QUERY];
         if (!body?.selector || !body.startNs || !body.endNs) return void res.status(400).send('selector, startNs and endNs are required');
-        res.status(200).json(await queryStructuredLogs(body));
+        const selector = await requireLogAccess(req, res, body.selector);
+        if (!selector) return;
+        res.status(200).json(await queryStructuredLogs({ ...body, selector }));
     } catch (e: any) {
         res.status(400).send(e.message);
     }
@@ -603,7 +612,9 @@ privateRouter.post(API_ROUTES.POST_LOG_FACETS, async (req, res) => {
     try {
         const body = req.body as API_BODY[API_ROUTES.POST_LOG_FACETS];
         if (!body?.selector || !body.startNs || !body.endNs || !Array.isArray(body.fields)) return void res.status(400).send('selector, startNs, endNs and fields are required');
-        res.status(200).json(await queryLogFacets(body));
+        const selector = await requireLogAccess(req, res, body.selector);
+        if (!selector) return;
+        res.status(200).json(await queryLogFacets({ ...body, selector }));
     } catch (e: any) {
         res.status(400).send(e.message);
     }

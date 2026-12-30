@@ -480,6 +480,15 @@ export const cancelDeploy = async (projectId: string): Promise<void> => {
     const phase = await cancelQueuedDeploy(projectId);
     if (phase === 'queued') return; // never started; fully handled by the queue
 
+    // Nothing is being deployed, so there is nothing to cancel. Without this, the steps below would
+    // clear the desired state of a project that is live and take it offline.
+    const instances = await getProjectInstancesByProjectIdModel(projectId);
+    const inFlight = instances.filter((i) => i.active && (i.state === DeploymentState.DEPLOYING || i.state === DeploymentState.QUEUED));
+    if (phase === 'none' && !inFlight.length) {
+        deployLog.info({ action: 'deploy_cancel_nothing_running', projectId }, `nothing to cancel for ${projectId}`);
+        return;
+    }
+
     // Roll back the desired state so the reconciler stops trying to converge to the cancelled deploy.
     const dep = await getDesiredDeploymentModel(projectId);
     if (dep && dep.activeGeneration != null && dep.generation > dep.activeGeneration) {
@@ -505,8 +514,8 @@ export const cancelDeploy = async (projectId: string): Promise<void> => {
     await cancelOnAssignedNode(projectId);
 
     // Mark the project's active, non-terminal instance(s) CANCELLED.
-    const instances = await getProjectInstancesByProjectIdModel(projectId);
-    for (const inst of instances) {
+    // Read again: one may have finished while the node was being told to stop.
+    for (const inst of await getProjectInstancesByProjectIdModel(projectId)) {
         if (inst.active && (inst.state === DeploymentState.DEPLOYING || inst.state === DeploymentState.QUEUED)) {
             await updateDeploymentLog(inst.id, DeploymentState.CANCELLED, 'Deployment cancelled.\n');
         }

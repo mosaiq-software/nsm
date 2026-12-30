@@ -275,6 +275,18 @@ describe('cancelDeploy', () => {
         expect((await getProjectInstanceByIdModel('iDep'))?.state).toBe(DeploymentState.CANCELLED);
     });
 
+    it('leaves a live project alone when nothing is being deployed', async () => {
+        mockGetProject.mockResolvedValue(baseProject());
+        await upsertDesiredDeploymentModel(desiredWith({ generation: 2, activeGeneration: 2 }));
+        await createProjectInstanceModel({ id: 'iDep', projectId: 'p1', workerNodeId: 'n1', state: DeploymentState.DEPLOYED, created: 1, lastUpdated: 1, active: true, directories: {} });
+
+        await cancelDeploy('p1');
+
+        expect(proposedOps()).toEqual([]);
+        expect(mockPostToNode).not.toHaveBeenCalled();
+        expect((await getProjectInstanceByIdModel('iDep'))?.state).toBe(DeploymentState.DEPLOYED);
+    });
+
     it('clears the desired state for a first-ever deploy with nothing serving', async () => {
         mockGetProject.mockResolvedValue(baseProject());
         await upsertDesiredDeploymentModel(desiredWith({ generation: 1, activeGeneration: undefined }));
