@@ -34,6 +34,8 @@ export enum API_ROUTES {
     GET_PROJECT_HEALTH = '/project/:projectId/health',
     GET_PROJECT_INCIDENTS = '/project/:projectId/incidents',
     GET_PROJECT_API_KEYS = '/project/:projectId/api-keys',
+    GET_TEAM_API_KEYS = '/teams/:ownerId/api-keys',
+    GET_ADMIN_API_KEYS = '/admin/api-keys',
     GET_PROJECT_WEBHOOKS = '/project/:projectId/webhooks',
     GET_PROJECT_FILES = '/project/:projectId/files',
     GET_PROJECT_FILE = '/project/:projectId/file',
@@ -104,6 +106,10 @@ export enum API_ROUTES {
     POST_DELETE_INCIDENT = '/project/:projectId/incidents/:incidentId/delete',
     POST_CREATE_API_KEY = '/project/:projectId/api-keys/create',
     POST_REVOKE_API_KEY = '/project/:projectId/api-keys/:apiKeyId/revoke',
+    POST_CREATE_TEAM_API_KEY = '/teams/:ownerId/api-keys/create',
+    POST_REVOKE_TEAM_API_KEY = '/teams/:ownerId/api-keys/:apiKeyId/revoke',
+    POST_CREATE_ADMIN_API_KEY = '/admin/api-keys/create',
+    POST_REVOKE_ADMIN_API_KEY = '/admin/api-keys/:apiKeyId/revoke',
     POST_CREATE_PROJECT_WEBHOOK = '/project/:projectId/webhooks/create',
     POST_UPDATE_PROJECT_WEBHOOK = '/project/:projectId/webhooks/:webhookId/update',
     POST_DELETE_PROJECT_WEBHOOK = '/project/:projectId/webhooks/:webhookId/delete',
@@ -140,6 +146,8 @@ export interface API_PARAMS {
     [API_ROUTES.GET_PROJECT_HEALTH]: { projectId: string };
     [API_ROUTES.GET_PROJECT_INCIDENTS]: { projectId: string };
     [API_ROUTES.GET_PROJECT_API_KEYS]: { projectId: string };
+    [API_ROUTES.GET_TEAM_API_KEYS]: { ownerId: string };
+    [API_ROUTES.GET_ADMIN_API_KEYS]: {};
     [API_ROUTES.GET_PROJECT_WEBHOOKS]: { projectId: string };
     [API_ROUTES.GET_PROJECT_FILES]: { projectId: string };
     [API_ROUTES.GET_PROJECT_FILE]: { projectId: string };
@@ -210,6 +218,10 @@ export interface API_PARAMS {
     [API_ROUTES.POST_DELETE_INCIDENT]: { projectId: string; incidentId: string };
     [API_ROUTES.POST_CREATE_API_KEY]: { projectId: string };
     [API_ROUTES.POST_REVOKE_API_KEY]: { projectId: string; apiKeyId: string };
+    [API_ROUTES.POST_CREATE_TEAM_API_KEY]: { ownerId: string };
+    [API_ROUTES.POST_REVOKE_TEAM_API_KEY]: { ownerId: string; apiKeyId: string };
+    [API_ROUTES.POST_CREATE_ADMIN_API_KEY]: {};
+    [API_ROUTES.POST_REVOKE_ADMIN_API_KEY]: { apiKeyId: string };
     [API_ROUTES.POST_CREATE_PROJECT_WEBHOOK]: { projectId: string };
     [API_ROUTES.POST_UPDATE_PROJECT_WEBHOOK]: { projectId: string; webhookId: string };
     [API_ROUTES.POST_DELETE_PROJECT_WEBHOOK]: { projectId: string; webhookId: string };
@@ -248,6 +260,8 @@ export interface API_BODY {
     [API_ROUTES.GET_PROJECT_HEALTH]: undefined;
     [API_ROUTES.GET_PROJECT_INCIDENTS]: undefined;
     [API_ROUTES.GET_PROJECT_API_KEYS]: undefined;
+    [API_ROUTES.GET_TEAM_API_KEYS]: undefined;
+    [API_ROUTES.GET_ADMIN_API_KEYS]: undefined;
     [API_ROUTES.GET_PROJECT_WEBHOOKS]: undefined;
     [API_ROUTES.GET_PROJECT_FILES]: undefined;
     [API_ROUTES.GET_PROJECT_FILE]: undefined;
@@ -318,6 +332,10 @@ export interface API_BODY {
     [API_ROUTES.POST_DELETE_INCIDENT]: {};
     [API_ROUTES.POST_CREATE_API_KEY]: CreateApiKeyBody;
     [API_ROUTES.POST_REVOKE_API_KEY]: {};
+    [API_ROUTES.POST_CREATE_TEAM_API_KEY]: CreateApiKeyBody;
+    [API_ROUTES.POST_REVOKE_TEAM_API_KEY]: {};
+    [API_ROUTES.POST_CREATE_ADMIN_API_KEY]: CreateApiKeyBody;
+    [API_ROUTES.POST_REVOKE_ADMIN_API_KEY]: {};
     [API_ROUTES.POST_CREATE_PROJECT_WEBHOOK]: CreateProjectWebhookBody;
     [API_ROUTES.POST_UPDATE_PROJECT_WEBHOOK]: UpdateProjectWebhookBody;
     [API_ROUTES.POST_DELETE_PROJECT_WEBHOOK]: {};
@@ -354,6 +372,8 @@ export interface API_RETURN {
     [API_ROUTES.GET_PROJECT_HEALTH]: ProjectHealthSummary | undefined;
     [API_ROUTES.GET_PROJECT_INCIDENTS]: IncidentWithUpdates[];
     [API_ROUTES.GET_PROJECT_API_KEYS]: ApiKeyView[];
+    [API_ROUTES.GET_TEAM_API_KEYS]: ApiKeyView[];
+    [API_ROUTES.GET_ADMIN_API_KEYS]: ApiKeyView[];
     [API_ROUTES.GET_PROJECT_WEBHOOKS]: ProjectWebhook[];
     [API_ROUTES.GET_PROJECT_FILES]: FileBrowseResult | undefined;
     [API_ROUTES.GET_PROJECT_FILE]: FileContent | undefined;
@@ -425,6 +445,10 @@ export interface API_RETURN {
     [API_ROUTES.POST_DELETE_INCIDENT]: undefined;
     [API_ROUTES.POST_CREATE_API_KEY]: CreateApiKeyResult | undefined;
     [API_ROUTES.POST_REVOKE_API_KEY]: undefined;
+    [API_ROUTES.POST_CREATE_TEAM_API_KEY]: CreateApiKeyResult | undefined;
+    [API_ROUTES.POST_REVOKE_TEAM_API_KEY]: undefined;
+    [API_ROUTES.POST_CREATE_ADMIN_API_KEY]: CreateApiKeyResult | undefined;
+    [API_ROUTES.POST_REVOKE_ADMIN_API_KEY]: undefined;
     [API_ROUTES.POST_CREATE_PROJECT_WEBHOOK]: ProjectWebhook | undefined;
     [API_ROUTES.POST_UPDATE_PROJECT_WEBHOOK]: ProjectWebhook | undefined;
     [API_ROUTES.POST_DELETE_PROJECT_WEBHOOK]: undefined;
@@ -463,6 +487,8 @@ export interface API_AUTH {
     [API_ROUTES.GET_PROJECT_HEALTH]: string;
     [API_ROUTES.GET_PROJECT_INCIDENTS]: string;
     [API_ROUTES.GET_PROJECT_API_KEYS]: string;
+    [API_ROUTES.GET_TEAM_API_KEYS]: string;
+    [API_ROUTES.GET_ADMIN_API_KEYS]: string;
     [API_ROUTES.GET_PROJECT_WEBHOOKS]: string;
     [API_ROUTES.GET_PROJECT_FILES]: string;
     [API_ROUTES.GET_PROJECT_FILE]: string;
@@ -533,6 +559,10 @@ export interface API_AUTH {
     [API_ROUTES.POST_DELETE_INCIDENT]: string;
     [API_ROUTES.POST_CREATE_API_KEY]: string;
     [API_ROUTES.POST_REVOKE_API_KEY]: string;
+    [API_ROUTES.POST_CREATE_TEAM_API_KEY]: string;
+    [API_ROUTES.POST_REVOKE_TEAM_API_KEY]: string;
+    [API_ROUTES.POST_CREATE_ADMIN_API_KEY]: string;
+    [API_ROUTES.POST_REVOKE_ADMIN_API_KEY]: string;
     [API_ROUTES.POST_CREATE_PROJECT_WEBHOOK]: string;
     [API_ROUTES.POST_UPDATE_PROJECT_WEBHOOK]: string;
     [API_ROUTES.POST_DELETE_PROJECT_WEBHOOK]: string;

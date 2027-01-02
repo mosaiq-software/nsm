@@ -17,9 +17,9 @@ import { queryLogs, queryMetric, queryNsmLogs, queryStructuredLogs, queryLogFace
 import { setProjectQuota } from '@/controllers/quotaController';
 import { getProjectHealthSummary } from '@/controllers/healthController';
 import { addIncidentUpdate, createIncident, deleteIncident, getRecentIncidents, listIncidents, updateIncident } from '@/controllers/incidentController';
-import { authenticateApiKey, createApiKey, extractApiKey, listApiKeys, revokeApiKey } from '@/controllers/apiKeyController';
+import { KeyOwner, adminKeys, authenticateApiKey, createApiKey, extractApiKey, listApiKeys, projectKeys, revokeApiKey, teamKeys } from '@/controllers/apiKeyController';
 import { createWebhook, deleteWebhook, listWebhooks, testWebhook, updateWebhook } from '@/controllers/webhookController';
-import { ApiKeyPermission } from '@mosaiq/nsm-common/types';
+import { ApiKeyPermission, ApiKeyScope, CreateApiKeyBody } from '@mosaiq/nsm-common/types';
 import { NodeMetricKind } from '@mosaiq/nsm-common/types';
 import { collectDiskUsage } from '@/reconcile/diskUsage';
 import { getGithubAuthTokenFromTempCode } from '@/utils/authUtils';
@@ -1464,47 +1464,46 @@ privateRouter.post(API_ROUTES.POST_DELETE_INCIDENT, async (req, res) => {
     }
 });
 
-// === API key management (project settings) ===
-// Managing keys is gated on CONFIGURE (project settings). Listing returns metadata only (prefixes,
-// never the secret or its hash). Leader-only.
-privateRouter.get(API_ROUTES.GET_PROJECT_API_KEYS, async (req, res) => {
-    const params = req.params as API_PARAMS[API_ROUTES.GET_PROJECT_API_KEYS];
-    if (!requireLeader(req, res)) return;
-    if (!(await requireProjectCapability(req, res, params.projectId, Capability.CONFIGURE))) return;
-    try {
-        res.status(200).json(await listApiKeys(params.projectId));
-    } catch (e: any) {
-        res.status(400).send(e?.message || 'Failed to list API keys');
-    }
-});
+// === API key management ===
+// A project's keys are gated on CONFIGURE, a team's on managing the team, and admin keys on being an
+// NSM admin. Listing returns metadata only (prefixes, never the secret or its hash). Leader-only.
+type KeyGate = (req: express.Request, res: express.Response) => Promise<KeyOwner | null>;
+const projectKeyGate: KeyGate = async (req, res) => ((await requireProjectCapability(req, res, String(req.params.projectId), Capability.CONFIGURE)) ? projectKeys(String(req.params.projectId)) : null);
+const teamKeyGate: KeyGate = async (req, res) => ((await requireTeamManage(req, res, String(req.params.ownerId))) ? teamKeys(String(req.params.ownerId)) : null);
+const adminKeyGate: KeyGate = async (req, res) => ((await requireAdmin(req, res)) ? adminKeys : null);
 
-privateRouter.post(API_ROUTES.POST_CREATE_API_KEY, async (req, res) => {
-    const params = req.params as API_PARAMS[API_ROUTES.POST_CREATE_API_KEY];
-    if (!requireLeader(req, res)) return;
-    if (!(await requireProjectCapability(req, res, params.projectId, Capability.CONFIGURE))) return;
-    try {
-        const user = await getRequestUser(req);
-        if (!user) return void res.status(401).send('Unauthorized');
-        const body = req.body as API_BODY[API_ROUTES.POST_CREATE_API_KEY];
-        // Creators can only hand out what they hold themselves. CONFIGURE is checked above.
-        if (body.permissions?.includes(ApiKeyPermission.DEPLOY) && !(await requireProjectCapability(req, res, params.projectId, Capability.DEPLOY))) return;
-        res.status(200).json(await createApiKey(params.projectId, body, user.name));
-    } catch (e: any) {
-        res.status(400).send(e?.message || 'Failed to create API key');
-    }
-});
-
-privateRouter.post(API_ROUTES.POST_REVOKE_API_KEY, async (req, res) => {
-    const params = req.params as API_PARAMS[API_ROUTES.POST_REVOKE_API_KEY];
-    if (!requireLeader(req, res)) return;
-    if (!(await requireProjectCapability(req, res, params.projectId, Capability.CONFIGURE))) return;
-    try {
-        await revokeApiKey(params.projectId, params.apiKeyId);
-        res.status(200).json(undefined);
-    } catch (e: any) {
-        res.status(400).send(e?.message || 'Failed to revoke API key');
-    }
-});
+const keyRoutes = (gate: KeyGate, list: API_ROUTES, create: API_ROUTES, revoke: API_ROUTES) => {
+    const handle = (run: (owner: KeyOwner, req: express.Request, res: express.Response) => Promise<unknown>) => async (req: express.Request, res: express.Response) => {
+        if (!requireLeader(req, res)) return;
+        try {
+            const owner = await gate(req, res);
+            if (!owner) return;
+            const result = await run(owner, req, res);
+            if (!res.headersSent) res.status(200).json(result);
+        } catch (e: any) {
+            res.status(400).send(e?.message || 'API key request failed');
+        }
+    };
+    privateRouter.get(list, handle((owner) => listApiKeys(owner)));
+    privateRouter.post(
+        create,
+        handle(async (owner, req, res) => {
+            const user = await getRequestUser(req);
+            if (!user) return void res.status(401).send('Unauthorized');
+            const body = req.body as CreateApiKeyBody;
+            // Creators can only hand out what they hold themselves. Managing a team or NSM holds everything.
+            if (owner.scope === ApiKeyScope.PROJECT) {
+                if (body.permissions?.includes(ApiKeyPermission.DEPLOY) && !(await requireProjectCapability(req, res, owner.projectId, Capability.DEPLOY))) return;
+                if (body.permissions?.includes(ApiKeyPermission.MANAGE) && !(await requireProjectCapability(req, res, owner.projectId, Capability.DELETE))) return;
+            }
+            return createApiKey(owner, body, user.name);
+        })
+    );
+    privateRouter.post(revoke, handle((owner, req) => revokeApiKey(owner, String(req.params.apiKeyId))));
+};
+keyRoutes(projectKeyGate, API_ROUTES.GET_PROJECT_API_KEYS, API_ROUTES.POST_CREATE_API_KEY, API_ROUTES.POST_REVOKE_API_KEY);
+keyRoutes(teamKeyGate, API_ROUTES.GET_TEAM_API_KEYS, API_ROUTES.POST_CREATE_TEAM_API_KEY, API_ROUTES.POST_REVOKE_TEAM_API_KEY);
+keyRoutes(adminKeyGate, API_ROUTES.GET_ADMIN_API_KEYS, API_ROUTES.POST_CREATE_ADMIN_API_KEY, API_ROUTES.POST_REVOKE_ADMIN_API_KEY);
 
 // === Project webhooks (project settings) ===
 // Managing webhooks is gated on CONFIGURE. Responses redact the webhook URL (a delivery secret).
@@ -1582,6 +1581,7 @@ apiKeyRouter.get('/api/v1/status', async (req, res) => {
         const auth = await authenticateApiKey(extractApiKey(req.headers));
         if (!auth) return void res.status(401).json({ error: 'Invalid or revoked API key' });
         if (!auth.permissions.includes(ApiKeyPermission.GET_STATUS)) return void res.status(403).json({ error: 'API key lacks the get_status permission' });
+        if (auth.scope !== ApiKeyScope.PROJECT) return void res.status(400).json({ error: 'Name a project: /api/v1/projects/<id>/status' });
         const { window } = req.query as Record<string, string>;
         const health = await getProjectHealthSummary(auth.projectId, window);
         const incidents = await getRecentIncidents(auth.projectId, 10);

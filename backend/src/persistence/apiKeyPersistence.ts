@@ -1,14 +1,16 @@
 import { sequelize } from '@/utils/dbHelper';
-import { ApiKey, ApiKeyPermission } from '@mosaiq/nsm-common/types';
+import { ApiKey, ApiKeyPermission, ApiKeyScope } from '@mosaiq/nsm-common/types';
 import { DataTypes, Model } from 'sequelize';
 
-// A project-scoped API key. Durable, user-authored data replicated via cluster ops. Only a SHA-256
+// An API key for one project, one team or all of NSM. Durable, user-authored data replicated via cluster ops. Only a SHA-256
 // hash of the secret is stored (never the plaintext); the short prefix is for display only.
 class ApiKeyModel extends Model {}
 ApiKeyModel.init(
     {
         id: { type: DataTypes.STRING, primaryKey: true },
+        scope: { type: DataTypes.STRING, allowNull: false, defaultValue: ApiKeyScope.PROJECT },
         projectId: DataTypes.STRING,
+        teamId: DataTypes.STRING,
         name: DataTypes.STRING,
         prefix: DataTypes.STRING,
         hashedKey: DataTypes.STRING,
@@ -24,7 +26,9 @@ ApiKeyModel.init(
 
 const toApiKey = (row: any): ApiKey => ({
     id: row.id,
-    projectId: row.projectId,
+    scope: row.scope ?? ApiKeyScope.PROJECT,
+    projectId: row.projectId ?? '',
+    teamId: row.teamId ?? '',
     name: row.name,
     prefix: row.prefix,
     hashedKey: row.hashedKey,
@@ -38,7 +42,9 @@ const toApiKey = (row: any): ApiKey => ({
 
 const toRow = (apiKey: ApiKey) => ({
     id: apiKey.id,
+    scope: apiKey.scope ?? ApiKeyScope.PROJECT,
     projectId: apiKey.projectId,
+    teamId: apiKey.teamId ?? '',
     name: apiKey.name,
     prefix: apiKey.prefix,
     hashedKey: apiKey.hashedKey,
@@ -69,8 +75,9 @@ export const getApiKeyByHashModel = async (hashedKey: string): Promise<ApiKey | 
     return row ? toApiKey(row.toJSON()) : null;
 };
 
-export const getApiKeysByProjectModel = async (projectId: string): Promise<ApiKey[]> => {
-    const rows = await ApiKeyModel.findAll({ where: { projectId } });
+export const getApiKeysModel = async (owner: Pick<ApiKey, 'scope' | 'projectId' | 'teamId'>): Promise<ApiKey[]> => {
+    const where = owner.scope === ApiKeyScope.PROJECT ? { scope: owner.scope, projectId: owner.projectId } : owner.scope === ApiKeyScope.TEAM ? { scope: owner.scope, teamId: owner.teamId } : { scope: owner.scope };
+    const rows = await ApiKeyModel.findAll({ where });
     return rows.map((r) => toApiKey(r.toJSON())).sort((a, b) => b.createdAt - a.createdAt);
 };
 

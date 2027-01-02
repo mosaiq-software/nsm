@@ -1,17 +1,23 @@
 import { ActionIcon, Alert, Badge, Button, Card, Checkbox, CopyButton, Group, Modal, Select, Stack, Table, Text, TextInput, Title, Tooltip } from '@mantine/core';
 import { notifications } from '@mantine/notifications';
-import { API_KEY_WRITE_PERMISSIONS, ApiKeyPermission, ApiKeyView, CreateApiKeyResult } from '@mosaiq/nsm-common/types';
+import { API_KEY_WRITE_PERMISSIONS, ApiKeyPermission, ApiKeyScope, ApiKeyView, CreateApiKeyResult } from '@mosaiq/nsm-common/types';
 import { useState } from 'react';
 import { MdContentCopy, MdDelete, MdDone } from 'react-icons/md';
-import { useProjectApiKeys } from '@/hooks/queries/projectHooks';
-import { useCreateApiKey, useRevokeApiKey } from '@/hooks/mutations/projectResourceMutations';
+import { ApiKeyOwner, useApiKeys, useCreateApiKey, useRevokeApiKey } from '@/hooks/apiKeyHooks';
 
 const PERMISSION_LABELS: { value: ApiKeyPermission; label: string; description: string }[] = [
     { value: ApiKeyPermission.GET_STATUS, label: 'Get status', description: 'Read current status, uptime and recent incidents' },
     { value: ApiKeyPermission.READ, label: 'Read', description: 'Read settings, deploys and logs. Secret values are never shown.' },
     { value: ApiKeyPermission.CONFIGURE, label: 'Configure', description: 'Set environment variables and domains, and sync from the repo' },
     { value: ApiKeyPermission.DEPLOY, label: 'Deploy', description: "Start and cancel deploys. This runs the repo's code on your server." },
+    { value: ApiKeyPermission.MANAGE, label: 'Manage', description: 'Move this project, take it offline or delete it' },
 ];
+const MANAGE_MANY = 'Create, move, take offline and delete projects, and edit DNS records';
+const REACH: Record<ApiKeyScope, string> = {
+    [ApiKeyScope.PROJECT]: 'Let scripts and agents work on this project and nothing else.',
+    [ApiKeyScope.TEAM]: "Let scripts and agents work on every project in this team, and its domains' DNS records.",
+    [ApiKeyScope.ADMIN]: 'Let scripts and agents work on every project in every team. Anyone holding one of these can change everything NSM runs.',
+};
 
 const NEVER = 'never';
 const EXPIRY = [
@@ -23,10 +29,11 @@ const EXPIRY = [
 
 const permissionLabel = (p: ApiKeyPermission): string => PERMISSION_LABELS.find((x) => x.value === p)?.label ?? p;
 
-export const ApiKeysCard = ({ projectId }: { projectId: string }) => {
-    const { data: keys = [] } = useProjectApiKeys(projectId);
-    const createKey = useCreateApiKey(projectId);
-    const revokeKey = useRevokeApiKey(projectId);
+export const ApiKeysCard = ({ owner }: { owner: ApiKeyOwner }) => {
+    const { data: keys = [] } = useApiKeys(owner);
+    const createKey = useCreateApiKey(owner);
+    const revokeKey = useRevokeApiKey(owner);
+    const wide = owner.scope !== ApiKeyScope.PROJECT;
     const [createOpen, setCreateOpen] = useState(false);
     const [name, setName] = useState('');
     const [permissions, setPermissions] = useState<ApiKeyPermission[]>([ApiKeyPermission.GET_STATUS]);
@@ -34,7 +41,7 @@ export const ApiKeysCard = ({ projectId }: { projectId: string }) => {
     const [created, setCreated] = useState<CreateApiKeyResult | null>(null);
     const [keyToRevoke, setKeyToRevoke] = useState<ApiKeyView | null>(null);
 
-    const mustExpire = permissions.some((p) => API_KEY_WRITE_PERMISSIONS.includes(p));
+    const mustExpire = wide || permissions.some((p) => API_KEY_WRITE_PERMISSIONS.includes(p));
     const shownExpiry = mustExpire && expiry === NEVER ? '7' : expiry;
 
     const saving = createKey.isPending;
@@ -42,7 +49,7 @@ export const ApiKeysCard = ({ projectId }: { projectId: string }) => {
 
     const openCreate = () => {
         setName('');
-        setPermissions([ApiKeyPermission.GET_STATUS]);
+        setPermissions([wide ? ApiKeyPermission.READ : ApiKeyPermission.GET_STATUS]);
         setExpiry('7');
         setCreateOpen(true);
     };
@@ -82,7 +89,7 @@ export const ApiKeysCard = ({ projectId }: { projectId: string }) => {
                 <Stack gap={0}>
                     <Title order={5}>API Keys</Title>
                     <Text size="xs" c="dimmed">
-                        Let other services read, configure or deploy this project and nothing else. Send the key as a bearer token to <code>/api/v1</code>.
+                        {REACH[owner.scope]} Send the key as a bearer token to <code>/api/v1</code>.
                     </Text>
                 </Stack>
                 <Button size="xs" variant="light" onClick={openCreate}>
@@ -185,12 +192,12 @@ export const ApiKeysCard = ({ projectId }: { projectId: string }) => {
                             Permissions
                         </Text>
                         {PERMISSION_LABELS.map((p) => (
-                            <Checkbox key={p.value} label={p.label} description={p.description} checked={permissions.includes(p.value)} onChange={(e) => togglePermission(p.value, e.currentTarget.checked)} />
+                            <Checkbox key={p.value} label={p.label} description={wide && p.value === ApiKeyPermission.MANAGE ? MANAGE_MANY : p.description} checked={permissions.includes(p.value)} onChange={(e) => togglePermission(p.value, e.currentTarget.checked)} />
                         ))}
                     </Stack>
                     <Select
                         label="Expires after"
-                        description={mustExpire ? 'A key that can configure or deploy has to expire' : undefined}
+                        description={mustExpire ? wide ? 'A team or admin key has to expire' : 'A key that can change something has to expire' : undefined}
                         data={mustExpire ? EXPIRY : [...EXPIRY, { value: NEVER, label: 'Never' }]}
                         value={shownExpiry}
                         onChange={(v) => setExpiry(v ?? '7')}

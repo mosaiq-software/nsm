@@ -1,6 +1,7 @@
 import { useTeam } from '@/hooks/queries/teamHooks';
 import { useSetTeamDefaults, useSetTeamOverride, useDeleteTeamOverride } from '@/hooks/mutations/teamMutations';
-import { Capability, TeamType } from '@mosaiq/nsm-common/types';
+import { ApiKeyScope, Capability, TeamType } from '@mosaiq/nsm-common/types';
+import { ApiKeysCard } from '@/components/ApiKeysCard';
 import { Alert, Avatar, Badge, Button, Center, Checkbox, Group, Loader, Stack, Table, Text, Title, Tooltip } from '@mantine/core';
 import { notifications } from '@mantine/notifications';
 import { useEffect, useMemo, useState } from 'react';
@@ -169,6 +170,8 @@ const TeamDetailPage = () => {
                             </Table.Tbody>
                         </Table>
                     )}
+
+                    {canManage && <ApiKeysCard owner={{ scope: ApiKeyScope.TEAM, id: team.ownerId }} />}
                 </>
             )}
         </Stack>

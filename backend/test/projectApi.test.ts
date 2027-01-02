@@ -1,7 +1,7 @@
 import { describe, it, expect, beforeAll, beforeEach, vi, Mock } from 'vitest';
 import request from 'supertest';
 import type { Express } from 'express';
-import { ApiKeyPermission, Capability, DeploymentState, Project } from '@mosaiq/nsm-common/types';
+import { ApiKeyPermission, Capability, CreateApiKeyBody, DeploymentState, Project } from '@mosaiq/nsm-common/types';
 
 // The real database, key, project and secret code run here. Only GitHub, Loki and the queue are faked.
 vi.mock('@/controllers/authz', async (original) => ({ ...(await original<object>()), getEffectiveCapabilitiesForProject: vi.fn(), isOwnerInstalled: vi.fn(async () => true) }));
@@ -13,7 +13,7 @@ vi.mock('@/controllers/domainsController', async (original) => ({ ...(await orig
 import { initApp } from '@/app';
 import { cluster } from '@/cluster/node';
 import { OpType } from '@mosaiq/nsm-common/clusterOps';
-import { createApiKey, revokeApiKey } from '@/controllers/apiKeyController';
+import { createApiKey as createKey, projectKeys, revokeApiKey } from '@/controllers/apiKeyController';
 import { getEffectiveCapabilitiesForProject } from '@/controllers/authz';
 import { cancelDeploy } from '@/controllers/deployController';
 import { enqueueDeploy } from '@/controllers/deployQueue';
@@ -27,6 +27,7 @@ import { createUserModel } from '@/persistence/userPersistence';
 import { upsertNodeModel } from '@/persistence/nodePersistence';
 import { resetDb } from './helpers/db';
 
+const createApiKey = (id: string, body: CreateApiKeyBody, by: string) => createKey(projectKeys(id), body, by);
 const caps = getEffectiveCapabilitiesForProject as unknown as Mock;
 const { READ, CONFIGURE, DEPLOY, GET_STATUS } = ApiKeyPermission;
 const SECRET = 'super-secret-token';
@@ -73,7 +74,7 @@ describe('keys', () => {
         vi.restoreAllMocks();
         caps.mockResolvedValue([Capability.VIEW]);
         const made = await createApiKey('p1', { name: 'x', permissions: [READ] }, 'matt');
-        await revokeApiKey('p1', made.key.id);
+        await revokeApiKey(projectKeys('p1'), made.key.id);
         expect((await call('get', '/project', undefined, made.secret)).status).toBe(401);
         expect((await call('get', '/project', undefined, 'nsm_nope')).status).toBe(401);
     });

@@ -1,11 +1,12 @@
 import { useMe } from '@/hooks/queries/useMe';
 import { useTeams, useAdmins } from '@/hooks/queries/teamHooks';
 import { useAddAdmin, useRemoveAdmin } from '@/hooks/mutations/teamMutations';
-import { Admin, TeamType } from '@mosaiq/nsm-common/types';
+import { Admin, ApiKeyScope, TeamType } from '@mosaiq/nsm-common/types';
 import { ActionIcon, Alert, Avatar, Badge, Button, Card, Center, Group, Loader, Modal, Stack, Table, Text, TextInput, Title, Tooltip } from '@mantine/core';
 import { useDebouncedCallback } from '@mantine/hooks';
 import { notifications } from '@mantine/notifications';
 import { useEffect, useState } from 'react';
+import { ApiKeysCard } from '@/components/ApiKeysCard';
 import { Link } from 'react-router-dom';
 import { MdOutlineDelete, MdOutlineLaunch, MdOutlineLock, MdOutlineWarningAmber } from 'react-icons/md';
 
@@ -137,6 +138,8 @@ const UserManagementPage = () => {
                     Add Admin
                 </Button>
             )}
+
+            {meCtx.isAdmin && <ApiKeysCard owner={{ scope: ApiKeyScope.ADMIN, id: '' }} />}
         </Stack>
     );
 };

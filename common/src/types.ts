@@ -769,24 +769,34 @@ export interface UpdateProjectWebhookBody {
     enabled?: boolean;
 }
 
-// === Project API keys ===
-// Fine-grained permissions a project API key can be granted.
+// === API keys ===
+// How far a key reaches: one project, every project in one team, or all of NSM.
+export enum ApiKeyScope {
+    PROJECT = 'project',
+    TEAM = 'team',
+    ADMIN = 'admin',
+}
+
+// What a key can do within its scope.
 export enum ApiKeyPermission {
     GET_STATUS = 'get_status', // uptime and recent incidents
     READ = 'read', // settings, deploys and logs, never secret values
     CONFIGURE = 'configure', // environment, domains, first node, repo sync
     DEPLOY = 'deploy', // start and cancel deploys
+    MANAGE = 'manage', // create, move, take offline and delete projects, and edit DNS records
 }
 
-// Keys that can change something must expire, within this many days.
+// Keys that can change something, or reach past one project, must expire within this many days.
 export const API_KEY_MAX_DAYS = 90;
-export const API_KEY_WRITE_PERMISSIONS: ApiKeyPermission[] = [ApiKeyPermission.CONFIGURE, ApiKeyPermission.DEPLOY];
+export const API_KEY_WRITE_PERMISSIONS: ApiKeyPermission[] = [ApiKeyPermission.CONFIGURE, ApiKeyPermission.DEPLOY, ApiKeyPermission.MANAGE];
 
 // Stored API key. The raw secret is never persisted - only a SHA-256 hash and a short display
 // prefix. The full key is shown to the creator exactly once.
 export interface ApiKey {
     id: string;
-    projectId: string;
+    scope: ApiKeyScope;
+    projectId: string; // '' unless scope is PROJECT
+    teamId: string; // the team's ownerId, '' unless scope is TEAM
     name: string;
     prefix: string;
     hashedKey: string;

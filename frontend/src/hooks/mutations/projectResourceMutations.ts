@@ -2,27 +2,7 @@ import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useAPI } from '@/utils/api';
 import { queryKeys } from '@/query/keys';
 import { API_ROUTES } from '@mosaiq/nsm-common/routes';
-import { AddIncidentUpdateBody, ApiKeyPermission, CreateIncidentBody, GithubScenarioConfig, ProjectEventType, ProjectWebhookType } from '@mosaiq/nsm-common/types';
-
-// ---- API keys ----
-
-export const useCreateApiKey = (projectId: string) => {
-    const api = useAPI();
-    const queryClient = useQueryClient();
-    return useMutation({
-        mutationFn: async (body: { name: string; permissions: ApiKeyPermission[]; expiresInDays?: number }) => api.post(API_ROUTES.POST_CREATE_API_KEY, { projectId }, body),
-        onSuccess: () => queryClient.invalidateQueries({ queryKey: queryKeys.projectApiKeys(projectId) }),
-    });
-};
-
-export const useRevokeApiKey = (projectId: string) => {
-    const api = useAPI();
-    const queryClient = useQueryClient();
-    return useMutation({
-        mutationFn: async (apiKeyId: string) => api.post(API_ROUTES.POST_REVOKE_API_KEY, { projectId, apiKeyId }, {}),
-        onSuccess: () => queryClient.invalidateQueries({ queryKey: queryKeys.projectApiKeys(projectId) }),
-    });
-};
+import { AddIncidentUpdateBody, CreateIncidentBody, GithubScenarioConfig, ProjectEventType, ProjectWebhookType } from '@mosaiq/nsm-common/types';
 
 // ---- Webhooks ----
 

@@ -1,6 +1,6 @@
 import { ActionIcon, Alert, Button, Card, Code, CopyButton, Group, Modal, Stack, Switch, Text, TextInput, Title, Tooltip } from '@mantine/core';
 import { notifications } from '@mantine/notifications';
-import { Capability } from '@mosaiq/nsm-common/types';
+import { ApiKeyScope, Capability } from '@mosaiq/nsm-common/types';
 import { useState } from 'react';
 import { MdOutlineCheckBox, MdOutlineContentCopy, MdOutlineWarningAmber } from 'react-icons/md';
 import { useMe } from '@/hooks/queries/useMe';
@@ -142,7 +142,7 @@ const ConfigKeysPage = () => {
                         </Stack>
                     </Card>
                 )}
-                {meCtx.canProject(project.id, Capability.CONFIGURE) && <ApiKeysCard projectId={project.id} />}
+                {meCtx.canProject(project.id, Capability.CONFIGURE) && <ApiKeysCard owner={{ scope: ApiKeyScope.PROJECT, id: project.id }} />}
             </Stack>
         </>
     );

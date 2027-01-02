@@ -1,6 +1,7 @@
 import {
     ConfigLocation,
     DeploymentState,
+    DnsRecord,
     DynamicEnvVariableFields,
     NginxConfigLocationType,
     Project,
@@ -12,21 +13,27 @@ import {
     StaticConfigLocation,
 } from '@mosaiq/nsm-common/types';
 import { parseDynamicVariablePath, stringifyDynamicVariablePath } from '@mosaiq/nsm-common/secretUtil';
-import { getProject, setProjectAssignment, syncProjectToRepoData, updateProject } from './projectController';
+import { OpType } from '@mosaiq/nsm-common/clusterOps';
+import { createProject, deleteProject, getProject, setProjectAssignment, syncProjectToRepoData, teardownProjectWithCleanup, updateProject } from './projectController';
 import { updateEnvironmentVariable } from './secretController';
 import { cancelDeploy } from './deployController';
 import { enqueueDeploy } from './deployQueue';
 import { getProjectInstance } from './projectInstanceController';
-import { listProjectDomains } from './domainsController';
+import { listProjectDomains, requireTeamZoneProvider } from './domainsController';
+import { createRecord, deleteRecord, listRecords, listTeamDomains, updateRecord } from './dnsController';
 import { queryStructuredLogs } from './observabilityController';
 import { isOwnerInstalled } from './authz';
 import { getAllProjectsModel } from '@/persistence/projectPersistence';
 import { getAllNodesModel } from '@/persistence/nodePersistence';
 import { getAllCertsModel } from '@/persistence/certPersistence';
+import { cluster } from '@/cluster/node';
+import { areaLog, serializeError } from '@/utils/log';
 import { dashboardDomain } from '@/reconcile/dashboardIngress';
 
-// What an API key can see and do to its one project. Everything a caller sends ends up in nginx
-// config or a .env file, so it is all checked here, and no secret value is ever returned.
+// What an API key can see and do to a project it reaches. Everything a caller sends ends up in nginx
+// config, a .env file or a file path, so it is all checked here, and no secret value is ever returned.
+
+const apiLog = areaLog('projectApi');
 
 export class ApiError extends Error {
     constructor(
@@ -236,13 +243,94 @@ export const setDomain = async (projectId: string, rawDomain: string, routes: un
     return describeProject(projectId);
 };
 
-export const setNode = async (projectId: string, nodeId: unknown) => {
+export const setNode = async (projectId: string, nodeId: unknown, mayMove = false) => {
     const project = await load(projectId);
     if (!(await getAllNodesModel()).some((n) => n.nodeId === nodeId)) throw bad('There is no node with that ID');
-    // A project's stored data stays on its machine, so moving it is left to a person.
-    if (project.workerNodeId && project.workerNodeId !== nodeId) throw new ApiError(409, `This project is on ${project.workerNodeId}. Move it in the dashboard, because its data won't move with it.`);
-    if (!project.workerNodeId) await setProjectAssignment(projectId, nodeId as string);
+    // A project's stored data stays on its machine, so moving it has to be asked for.
+    const moving = !!project.workerNodeId && project.workerNodeId !== nodeId;
+    if (moving && !mayMove) throw new ApiError(409, `This project is on ${project.workerNodeId}, and its stored data won't move with it. To move it anyway, send "move": true with a key that has the manage permission.`);
+    if (project.workerNodeId !== nodeId) await setProjectAssignment(projectId, nodeId as string);
     return describeProject(projectId);
+};
+
+// === Creating and removing ===
+
+const PROJECT_ID = /^[a-z0-9]([a-z0-9_-]{0,61}[a-z0-9])?$/;
+const REPO_NAME = /^(?!\.{1,2}$)[A-Za-z0-9._-]{1,100}$/;
+const BRANCH = /^(?![-/.])(?!.*(\.\.|\/\/|@\{))[A-Za-z0-9._/@+-]{1,200}$/;
+
+// The caller has already checked that the key may create projects for this owner.
+export const addProject = async (owner: string, body: { id?: unknown; repo?: unknown; branch?: unknown }) => {
+    const { id, repo, branch } = body;
+    if (typeof id !== 'string' || !PROJECT_ID.test(id)) throw bad('"id" must be lowercase letters, numbers, "-" and "_", up to 63 characters');
+    if (typeof repo !== 'string' || !REPO_NAME.test(repo)) throw bad('"repo" must be a repository name');
+    if (branch !== undefined && (typeof branch !== 'string' || !BRANCH.test(branch))) throw bad('"branch" must be a branch name');
+    // Creating writes over whatever has that ID. Some machines ignore case in folder names, so neither may differ only by case.
+    if ((await getAllProjectsModel()).some((p) => p.id.toLowerCase() === id)) throw new ApiError(409, 'A project already has that ID');
+    try {
+        await createProject({ id, repoOwner: owner, repoName: repo, repoBranch: branch });
+    } catch (e) {
+        apiLog.warn({ action: 'create_project_failed', projectId: id, repoOwner: owner, repoName: repo, err: serializeError(e) }, `could not create ${id} from ${owner}/${repo}`);
+        await cluster.propose({ type: OpType.DELETE_PROJECT, projectId: id });
+        throw bad(`NSM couldn't read ${owner}/${repo}. Check the name and branch, and that the NSM GitHub App can see it.`);
+    }
+    return describeProject(id);
+};
+
+export const takeOffline = async (projectId: string) => {
+    await load(projectId);
+    await teardownProjectWithCleanup(projectId);
+    return describeProject(projectId);
+};
+
+export const removeProject = async (projectId: string): Promise<{ deleted: string }> => {
+    await load(projectId);
+    if (!(await deleteProject(projectId))) throw new ApiError(500, 'The project could not be fully deleted. The NSM log has the details.');
+    return { deleted: projectId };
+};
+
+// === DNS ===
+
+const DNS_FIELDS = ['type', 'name', 'content', 'ttl', 'proxied', 'priority', 'comment', 'data', 'dynamic'] as const;
+const dnsInput = (body: unknown): Partial<DnsRecord> => {
+    if (!body || typeof body !== 'object' || Array.isArray(body)) throw bad('Send { "type": "A", "name": "app", "content": "1.2.3.4" }');
+    const unknown = Object.keys(body).filter((k) => !(DNS_FIELDS as readonly string[]).includes(k));
+    if (unknown.length) throw bad(`A DNS record has no "${unknown[0]}"`);
+    return body as Partial<DnsRecord>;
+};
+
+// The registrar's own message says what was wrong with a record, so it is passed on.
+const withZone = async <T>(teamId: string, zoneId: string, run: (z: Awaited<ReturnType<typeof requireTeamZoneProvider>>) => Promise<T>): Promise<T> => {
+    const found = await requireTeamZoneProvider(teamId, zoneId).catch(() => null);
+    if (!found) throw new ApiError(404, 'Domain not found');
+    return run(found).catch((e) => {
+        if (e instanceof ApiError) throw e;
+        throw bad(e?.message || 'The registrar refused that');
+    });
+};
+
+export const listDomains = async (teamId: string) => (await listTeamDomains(teamId)).map((z) => ({ id: z.id, name: z.name, status: z.status, records: z.recordCount }));
+export const listDnsRecords = (teamId: string, zoneId: string) => withZone(teamId, zoneId, () => listRecords(zoneId));
+export const addDnsRecord = (teamId: string, zoneId: string, body: unknown) => {
+    const input = dnsInput(body);
+    return withZone(teamId, zoneId, ({ provider, zone }) => createRecord(provider, zone, input));
+};
+const ownRecord = async (zoneId: string, recordId: string): Promise<void> => {
+    if (!(await listRecords(zoneId)).some((r) => r.id === recordId)) throw new ApiError(404, 'DNS record not found');
+};
+export const changeDnsRecord = async (teamId: string, zoneId: string, recordId: string, body: unknown) => {
+    const input = dnsInput(body);
+    return withZone(teamId, zoneId, async ({ provider, zone }) => {
+        await ownRecord(zoneId, recordId);
+        return updateRecord(provider, zone, recordId, input);
+    });
+};
+export const removeDnsRecord = async (teamId: string, zoneId: string, recordId: string): Promise<{ deleted: string }> => {
+    await withZone(teamId, zoneId, async ({ provider, zone }) => {
+        await ownRecord(zoneId, recordId);
+        await deleteRecord(provider, zone, recordId);
+    });
+    return { deleted: recordId };
 };
 
 // === Deploying ===

@@ -8,15 +8,6 @@ import { TimeRange, resolveRange } from '@/components/LogViewer/TimeRangeControl
 const RESOURCE_POLL_MS = 15000;
 const METRICS_POLL_MS = 15000;
 
-export const useProjectApiKeys = (projectId: string) => {
-    const api = useAPI();
-    return useQuery({
-        queryKey: queryKeys.projectApiKeys(projectId),
-        queryFn: async () => (await api.get(API_ROUTES.GET_PROJECT_API_KEYS, { projectId })) ?? [],
-        enabled: !!api.token && !!projectId,
-    });
-};
-
 export const useProjectWebhooks = (projectId: string) => {
     const api = useAPI();
     return useQuery({
