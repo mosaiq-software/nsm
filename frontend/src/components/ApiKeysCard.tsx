@@ -102,72 +102,74 @@ export const ApiKeysCard = ({ owner }: { owner: ApiKeyOwner }) => {
                     No API keys yet.
                 </Text>
             ) : (
-                <Table>
-                    <Table.Thead>
-                        <Table.Tr>
-                            <Table.Th>Name</Table.Th>
-                            <Table.Th>Key</Table.Th>
-                            <Table.Th>Permissions</Table.Th>
-                            <Table.Th>Expires</Table.Th>
-                            <Table.Th>Last used</Table.Th>
-                            <Table.Th />
-                        </Table.Tr>
-                    </Table.Thead>
-                    <Table.Tbody>
-                        {keys.map((key) => (
-                            <Table.Tr key={key.id}>
-                                <Table.Td>
-                                    <Text size="sm" fw={500}>
-                                        {key.name}
-                                    </Text>
-                                    {key.revokedAt && (
-                                        <Badge size="xs" color="red" variant="light">
-                                            Revoked
-                                        </Badge>
-                                    )}
-                                    {!key.revokedAt && !!key.expiresAt && key.expiresAt <= Date.now() && (
-                                        <Badge size="xs" color="gray" variant="light">
-                                            Expired
-                                        </Badge>
-                                    )}
-                                </Table.Td>
-                                <Table.Td>
-                                    <Text size="sm" ff="monospace" c="dimmed">
-                                        nsm_{key.prefix}_…
-                                    </Text>
-                                </Table.Td>
-                                <Table.Td>
-                                    <Group gap={4}>
-                                        {key.permissions.map((p) => (
-                                            <Badge key={p} size="xs" variant="light">
-                                                {permissionLabel(p)}
-                                            </Badge>
-                                        ))}
-                                    </Group>
-                                </Table.Td>
-                                <Table.Td>
-                                    <Text size="xs" c="dimmed">
-                                        {key.expiresAt ? new Date(key.expiresAt).toLocaleDateString() : 'Never'}
-                                    </Text>
-                                </Table.Td>
-                                <Table.Td>
-                                    <Text size="xs" c="dimmed">
-                                        {key.lastUsedAt ? new Date(key.lastUsedAt).toLocaleString() : 'Never'}
-                                    </Text>
-                                </Table.Td>
-                                <Table.Td>
-                                    {!key.revokedAt && (
-                                        <Tooltip label="Revoke">
-                                            <ActionIcon color="red" variant="light" onClick={() => setKeyToRevoke(key)}>
-                                                <MdDelete />
-                                            </ActionIcon>
-                                        </Tooltip>
-                                    )}
-                                </Table.Td>
+                <Table.ScrollContainer minWidth={620}>
+                    <Table>
+                        <Table.Thead>
+                            <Table.Tr>
+                                <Table.Th>Name</Table.Th>
+                                <Table.Th>Key</Table.Th>
+                                <Table.Th>Permissions</Table.Th>
+                                <Table.Th>Expires</Table.Th>
+                                <Table.Th>Last used</Table.Th>
+                                <Table.Th />
                             </Table.Tr>
-                        ))}
-                    </Table.Tbody>
-                </Table>
+                        </Table.Thead>
+                        <Table.Tbody>
+                            {keys.map((key) => (
+                                <Table.Tr key={key.id}>
+                                    <Table.Td>
+                                        <Text size="sm" fw={500}>
+                                            {key.name}
+                                        </Text>
+                                        {key.revokedAt && (
+                                            <Badge size="xs" color="red" variant="light">
+                                                Revoked
+                                            </Badge>
+                                        )}
+                                        {!key.revokedAt && !!key.expiresAt && key.expiresAt <= Date.now() && (
+                                            <Badge size="xs" color="gray" variant="light">
+                                                Expired
+                                            </Badge>
+                                        )}
+                                    </Table.Td>
+                                    <Table.Td>
+                                        <Text size="sm" ff="monospace" c="dimmed">
+                                            nsm_{key.prefix}_…
+                                        </Text>
+                                    </Table.Td>
+                                    <Table.Td>
+                                        <Group gap={4}>
+                                            {key.permissions.map((p) => (
+                                                <Badge key={p} size="xs" variant="light">
+                                                    {permissionLabel(p)}
+                                                </Badge>
+                                            ))}
+                                        </Group>
+                                    </Table.Td>
+                                    <Table.Td>
+                                        <Text size="xs" c="dimmed">
+                                            {key.expiresAt ? new Date(key.expiresAt).toLocaleDateString() : 'Never'}
+                                        </Text>
+                                    </Table.Td>
+                                    <Table.Td>
+                                        <Text size="xs" c="dimmed">
+                                            {key.lastUsedAt ? new Date(key.lastUsedAt).toLocaleString() : 'Never'}
+                                        </Text>
+                                    </Table.Td>
+                                    <Table.Td>
+                                        {!key.revokedAt && (
+                                            <Tooltip label="Revoke">
+                                                <ActionIcon color="red" variant="light" onClick={() => setKeyToRevoke(key)}>
+                                                    <MdDelete />
+                                                </ActionIcon>
+                                            </Tooltip>
+                                        )}
+                                    </Table.Td>
+                                </Table.Tr>
+                            ))}
+                        </Table.Tbody>
+                    </Table>
+                </Table.ScrollContainer>
             )}
 
             <Modal opened={!!keyToRevoke} onClose={() => setKeyToRevoke(null)} title="Revoke API key">
