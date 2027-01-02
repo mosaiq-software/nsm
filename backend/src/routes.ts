@@ -307,7 +307,10 @@ privateRouter.get(API_ROUTES.GET_WORKER_STATUSES, async (_req, res) => {
 
 // Everything a new node needs to join: the one-line install command (with this leader's URL and
 // the cluster secret baked in) and the shared deploy public key to register on GitHub.
-privateRouter.get(API_ROUTES.GET_JOIN_INFO, async (_req, res) => {
+// The command holds the cluster secret, so it is for admins only.
+privateRouter.get(API_ROUTES.GET_JOIN_INFO, async (req, res) => {
+    if (!requireLeader(req, res)) return;
+    if (!(await requireAdmin(req, res))) return;
     const base = safePublicUrl();
     if (!base) {
         routeLog.error({ action: 'join_info_bad_url', publicUrl: config.publicUrl }, 'cannot build join command: config.publicUrl is not a valid URL');
